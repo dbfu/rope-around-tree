@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>绕树干问题 WebGL 3D 演示</title>
+  <style>
+    :root {
+      --bg: #f5eddf;
+      --ink: #291f15;
+      --muted: #766752;
+      --accent: #b86b32;
+      --accent-dark: #713d1f;
+      --green: #536f49;
+      --red: #b5362d;
+      --cream: rgba(255, 249, 236, 0.86);
+      --line: rgba(41, 31, 21, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 12% 10%, rgba(184, 107, 50, 0.2), transparent 28%),
+        radial-gradient(circle at 82% 74%, rgba(83, 111, 73, 0.22), transparent 34%),
+        linear-gradient(135deg, #fff6e8 0%, var(--bg) 48%, #dfc9a8 100%);
+      overflow: hidden;
+    }
+
+    .layout {
+      min-height: 100dvh;
+      display: grid;
+      grid-template-columns: minmax(330px, 0.9fr) minmax(560px, 1.35fr);
+      gap: clamp(18px, 4vw, 60px);
+      align-items: center;
+      padding: clamp(20px, 4vw, 54px);
+    }
+
+    .panel, .control-card, .legend {
+      border: 1px solid rgba(118, 103, 82, 0.24);
+      background: var(--cream);
+      box-shadow: 0 30px 70px rgba(69, 44, 24, 0.14);
+      backdrop-filter: blur(18px);
+    }
+
+    .panel {
+      position: relative;
+      z-index: 3;
+      padding: clamp(22px, 3vw, 34px);
+      border-radius: 30px;
+    }
+
+    .kicker {
+      margin: 0 0 12px;
+      color: var(--accent-dark);
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.16em;
+    }
+
+    h1 {
+      margin: 0 0 18px;
+      font-size: clamp(34px, 5vw, 64px);
+      line-height: 0.98;
+      letter-spacing: -0.08em;
+    }
+
+    .lead {
+      margin: 0 0 22px;
+      color: var(--muted);
+      font-size: clamp(16px, 1.5vw, 19px);
+      line-height: 1.8;
+    }
+
+    .formula-list { display: grid; gap: 12px; }
+
+    .formula {
+      display: grid;
+      grid-template-columns: 30px 1fr;
+      gap: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.4);
+      font-size: 17px;
+      line-height: 1.55;
+    }
+
+    .badge {
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: white;
+      background: var(--accent);
+      font-size: 14px;
+      font-weight: 900;
+    }
+
+    .answer {
+      margin-top: 20px;
+      padding: 18px;
+      border-radius: 22px;
+      color: #fff7e8;
+      background: linear-gradient(135deg, var(--accent-dark), var(--accent));
+      box-shadow: 0 18px 34px rgba(113, 61, 31, 0.22);
+    }
+
+    .answer small {
+      display: block;
+      margin-bottom: 8px;
+      opacity: 0.84;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+    }
+
+    .answer strong {
+      display: block;
+      font-size: clamp(30px, 4vw, 50px);
+      line-height: 1;
+      letter-spacing: -0.06em;
+    }
+
+    .scene-shell {
+      position: relative;
+      height: min(780px, 88dvh);
+      min-height: 570px;
+      border-radius: 38px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 74%, rgba(83, 111, 73, 0.12), transparent 36%),
+        linear-gradient(180deg, rgba(255, 249, 236, 0.18), rgba(223, 201, 168, 0.1));
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .loader, .fallback {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      z-index: 4;
+      padding: 28px;
+      text-align: center;
+      background: rgba(245, 237, 223, 0.82);
+      backdrop-filter: blur(14px);
+      transition: opacity 0.35s ease;
+    }
+
+    .loader.hidden, .fallback.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .loader-box, .fallback-box {
+      max-width: 390px;
+      padding: 24px;
+      border-radius: 26px;
+      background: rgba(255, 249, 236, 0.92);
+      box-shadow: 0 24px 60px rgba(69, 44, 24, 0.16);
+    }
+
+    .loader-bar {
+      height: 9px;
+      margin-top: 16px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(118, 103, 82, 0.18);
+    }
+
+    .loader-bar::before {
+      content: "";
+      display: block;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      animation: load 1.1s ease-in-out infinite alternate;
+    }
+
+    .control-card {
+      position: absolute;
+      left: 20px;
+      top: 10px;
+      z-index: 2;
+      width: min(260px, calc(100% - 48px));
+      padding: 14px 18px;
+      border-radius: 24px;
+    }
+
+    .wrap-button {
+      width: 100%;
+      border: 0;
+      border-radius: 18px;
+      padding: 14px 16px;
+      color: #fff8ea;
+      background: linear-gradient(135deg, var(--accent-dark), var(--accent));
+      box-shadow: 0 14px 28px rgba(113, 61, 31, 0.22);
+      cursor: pointer;
+      font: inherit;
+      font-size: 18px;
+      font-weight: 900;
+      transition: transform 0.16s ease, filter 0.16s ease;
+    }
+
+    .wrap-button:hover { filter: brightness(1.04); }
+    .wrap-button:active { transform: scale(0.97); }
+
+    .wrap-counter {
+      margin-top: 10px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .legend {
+      position: absolute;
+      right: 24px;
+      top: 24px;
+      z-index: 2;
+      display: grid;
+      gap: 8px;
+      padding: 14px;
+      border-radius: 18px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .legend div { display: flex; gap: 8px; align-items: center; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
+    .dot.green { background: var(--green); }
+    .dot.red { background: var(--red); }
+
+    .length-tag {
+      position: absolute;
+      right: 12%;
+      bottom: 31%;
+      z-index: 2;
+      padding: 10px 14px;
+      border-radius: 999px;
+      color: #fff8ea;
+      background: var(--green);
+      box-shadow: 0 16px 34px rgba(83, 111, 73, 0.22);
+      font-size: 15px;
+      font-weight: 900;
+      transform: rotate(-4deg);
+    }
+
+    .shortage-tag {
+      position: absolute;
+      right: 13%;
+      top: 35%;
+      z-index: 2;
+      padding: 10px 14px;
+      border-radius: 999px;
+      color: white;
+      background: var(--red);
+      box-shadow: 0 16px 34px rgba(181, 54, 45, 0.24);
+      font-size: 15px;
+      font-weight: 900;
+      transform: rotate(4deg);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+
+    .shortage-tag.visible { opacity: 1; }
+
+    @keyframes load { from { width: 22%; } to { width: 100%; } }
+    @keyframes fill { 0% { transform: scaleX(0); } 30% { transform: scaleX(1); } 100% { transform: scaleX(1); } }
+
+    @media (max-width: 980px) {
+      body { overflow: auto; }
+      .layout { grid-template-columns: 1fr; }
+      .scene-shell { height: 680px; min-height: 560px; }
+      .control-card { top: auto; bottom: 24px; width: min(300px, calc(100% - 48px)); }
+    }
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <section class="panel">
+      <p class="kicker">WEBGL 3D 数学演示</p>
+      <h1>一根绳子绕树干</h1>
+      <p class="lead">把 9 米换成 900 厘米。设树干一周长为 C 厘米，绳长为 L 厘米，全程不用小数。</p>
+
+      <div class="formula-list">
+        <div class="formula"><div class="badge">1</div><div>绕 5 周余 900 厘米，绕 23 周差 36 厘米</div></div>
+        <div class="formula"><div class="badge">2</div><div>多绕 <strong>23 − 5 = 18</strong> 周，需要多用绳 <strong>900 + 36 = 936</strong> 厘米</div></div>
+        <div class="formula"><div class="badge">3</div><div>每周需要 <strong>936 ÷ 18 = 52</strong> 厘米</div></div>
+      </div>
+
+      <div class="answer">
+        <small>答案</small>
+        <strong>绳长 1160 厘米</strong>
+      </div>
+    </section>
+
+    <section class="scene-shell">
+      <canvas id="scene" aria-label="WebGL 3D 绕树干数学动画"></canvas>
+      <div class="loader" id="loader"><div class="loader-box"><strong>正在加载 3D 场景</strong><div class="loader-bar"></div></div></div>
+      <div class="fallback hidden" id="fallback"><div class="fallback-box"><strong>当前设备不支持 WebGL</strong><p>仍可阅读左侧步骤：936 ÷ 18 = 52，绳长 1160 厘米。</p></div></div>
+      <div class="legend">
+        <div><span class="dot"></span><span id="wrapLegend">已有 5 周</span></div>
+        <div id="remainLegendRow"><span class="dot green"></span><span id="remainLegend">余下 900 厘米</span></div>
+        <div id="shortageLegendRow" style="display: none;"><span class="dot red"></span>还差 36 厘米</div>
+        <div>拖动画面可切换视角</div>
+      </div>
+      <div class="length-tag" id="lengthTag">余下 900 厘米</div>
+      <div class="shortage-tag" id="shortageTag">还差 36 厘米</div>
+      <div class="control-card">
+        <button class="wrap-button" id="wrapButton" type="button">绕一圈</button>
+        <div class="wrap-counter" id="wrapCounter">已额外绕 0 圈 / 18 圈</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const loader = document.getElementById('loader');
+    const fallback = document.getElementById('fallback');
+    const wrapButton = document.getElementById('wrapButton');
+    const wrapCounter = document.getElementById('wrapCounter');
+    const wrapLegend = document.getElementById('wrapLegend');
+    const remainLegendRow = document.getElementById('remainLegendRow');
+    const remainLegend = document.getElementById('remainLegend');
+    const shortageLegendRow = document.getElementById('shortageLegendRow');
+    const lengthTag = document.getElementById('lengthTag');
+    const shortageTag = document.getElementById('shortageTag');
+    const gl = canvas.getContext('webgl', { antialias: true, alpha: true });
+    let manualWraps = 0;
+    let visualWraps = 0;
+    let cameraYaw = -0.28;
+    let cameraPitch = 2.15;
+    let isDragging = false;
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+
+    if (!gl) {
+      loader.classList.add('hidden');
+      fallback.classList.remove('hidden');
+      throw new Error('WebGL unsupported');
+    }
+
+    canvas.addEventListener('pointerdown', event => {
+      isDragging = true;
+      lastPointerX = event.clientX;
+      lastPointerY = event.clientY;
+      canvas.setPointerCapture(event.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', event => {
+      if (!isDragging) return;
+      const dx = event.clientX - lastPointerX;
+      const dy = event.clientY - lastPointerY;
+      cameraYaw += dx * 0.008;
+      cameraPitch = Math.max(0.65, Math.min(3.2, cameraPitch + dy * 0.01));
+      lastPointerX = event.clientX;
+      lastPointerY = event.clientY;
+    });
+
+    canvas.addEventListener('pointerup', event => {
+      isDragging = false;
+      canvas.releasePointerCapture(event.pointerId);
+    });
+
+    canvas.addEventListener('pointercancel', () => { isDragging = false; });
+
+    wrapButton.addEventListener('click', () => {
+      if (manualWraps >= 18) {
+        manualWraps = 0;
+        visualWraps = 0;
+      } else {
+        manualWraps += 1;
+      }
+      const totalWraps = 5 + manualWraps;
+      const remainingLength = Math.max(0, 900 - manualWraps * 52);
+      wrapCounter.textContent = `已额外绕 ${manualWraps} 圈 / 18 圈`;
+      wrapLegend.textContent = manualWraps >= 18 ? '已有 23 周' : `已有 ${totalWraps} 周`;
+      if (manualWraps >= 18) {
+        remainLegendRow.style.display = 'none';
+        shortageLegendRow.style.display = 'flex';
+        lengthTag.style.opacity = '0';
+        shortageTag.classList.add('visible');
+      } else {
+        remainLegendRow.style.display = 'flex';
+        shortageLegendRow.style.display = 'none';
+        remainLegend.textContent = `余下 ${remainingLength} 厘米`;
+        lengthTag.textContent = `余下 ${remainingLength} 厘米`;
+        lengthTag.style.opacity = '1';
+        shortageTag.classList.remove('visible');
+      }
+      wrapButton.textContent = manualWraps >= 18 ? '重新开始' : '绕一圈';
+    });
+
+    const vertexShaderSource = `
+      attribute vec3 a_position;
+      attribute vec4 a_color;
+      uniform mat4 u_matrix;
+      uniform float u_alpha;
+      varying vec4 v_color;
+      void main() {
+        gl_Position = u_matrix * vec4(a_position, 1.0);
+        v_color = vec4(a_color.rgb, a_color.a * u_alpha);
+      }
+    `;
+
+    const fragmentShaderSource = `
+      precision mediump float;
+      varying vec4 v_color;
+      void main() { gl_FragColor = v_color; }
+    `;
+
+    function compile(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      return shader;
+    }
+
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexShaderSource));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentShaderSource));
+    gl.linkProgram(program);
+    gl.useProgram(program);
+
+    const positionLocation = gl.getAttribLocation(program, 'a_position');
+    const colorLocation = gl.getAttribLocation(program, 'a_color');
+    const matrixLocation = gl.getUniformLocation(program, 'u_matrix');
+    const alphaLocation = gl.getUniformLocation(program, 'u_alpha');
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    function m4Multiply(a, b) {
+      const out = new Float32Array(16);
+      for (let col = 0; col < 4; col++) {
+        for (let row = 0; row < 4; row++) {
+          out[col * 4 + row] =
+            a[0 * 4 + row] * b[col * 4 + 0] +
+            a[1 * 4 + row] * b[col * 4 + 1] +
+            a[2 * 4 + row] * b[col * 4 + 2] +
+            a[3 * 4 + row] * b[col * 4 + 3];
+        }
+      }
+      return out;
+    }
+
+    function perspective(fov, aspect, near, far) {
+      const f = 1 / Math.tan(fov / 2);
+      const range = 1 / (near - far);
+      return new Float32Array([f / aspect,0,0,0, 0,f,0,0, 0,0,(near + far) * range,-1, 0,0,near * far * range * 2,0]);
+    }
+
+    function lookAt(eye, target, up) {
+      const z = normalize([eye[0] - target[0], eye[1] - target[1], eye[2] - target[2]]);
+      const x = normalize(cross(up, z));
+      const y = cross(z, x);
+      return new Float32Array([
+        x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+        -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+      ]);
+    }
+
+    function normalize(v) {
+      const length = Math.hypot(v[0], v[1], v[2]) || 1;
+      return [v[0] / length, v[1] / length, v[2] / length];
+    }
+    function cross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+    function dot(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+    function mix(a, b, t) { return a + (b - a) * t; }
+    function ease(t) { return t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t); }
+
+    function createMesh(vertices) {
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+      return { buffer, count: vertices.length / 7 };
+    }
+
+    function pushVertex(data, p, c) { data.push(p[0], p[1], p[2], c[0], c[1], c[2], c[3]); }
+    function pushTri(data, a, b, c, colorA, colorB, colorC) { pushVertex(data, a, colorA); pushVertex(data, b, colorB); pushVertex(data, c, colorC); }
+
+    function cylinder(radius, height, segments, colorFn) {
+      const data = [];
+      for (let i = 0; i < segments; i++) {
+        const a0 = i / segments * Math.PI * 2;
+        const a1 = (i + 1) / segments * Math.PI * 2;
+        const p0 = [Math.cos(a0) * radius, -height / 2, Math.sin(a0) * radius];
+        const p1 = [Math.cos(a1) * radius, -height / 2, Math.sin(a1) * radius];
+        const p2 = [Math.cos(a1) * radius, height / 2, Math.sin(a1) * radius];
+        const p3 = [Math.cos(a0) * radius, height / 2, Math.sin(a0) * radius];
+        const c0 = colorFn(i / segments);
+        const c1 = colorFn((i + 1) / segments);
+        pushTri(data, p0, p1, p2, c0, c1, c1);
+        pushTri(data, p0, p2, p3, c0, c1, c0);
+      }
+      return createMesh(data);
+    }
+
+    function ellipsoid(rx, ry, rz, lat, lon, color) {
+      const data = [];
+      for (let y = 0; y < lat; y++) {
+        const v0 = y / lat;
+        const v1 = (y + 1) / lat;
+        const theta0 = v0 * Math.PI;
+        const theta1 = v1 * Math.PI;
+        for (let x = 0; x < lon; x++) {
+          const u0 = x / lon * Math.PI * 2;
+          const u1 = (x + 1) / lon * Math.PI * 2;
+          const p00 = [Math.sin(theta0)*Math.cos(u0)*rx, Math.cos(theta0)*ry, Math.sin(theta0)*Math.sin(u0)*rz];
+          const p10 = [Math.sin(theta0)*Math.cos(u1)*rx, Math.cos(theta0)*ry, Math.sin(theta0)*Math.sin(u1)*rz];
+          const p11 = [Math.sin(theta1)*Math.cos(u1)*rx, Math.cos(theta1)*ry, Math.sin(theta1)*Math.sin(u1)*rz];
+          const p01 = [Math.sin(theta1)*Math.cos(u0)*rx, Math.cos(theta1)*ry, Math.sin(theta1)*Math.sin(u0)*rz];
+          const shade = 0.82 + 0.18 * Math.cos(u0 - 0.8);
+          const c = [color[0]*shade, color[1]*shade, color[2]*shade, color[3]];
+          pushTri(data, p00, p10, p11, c, c, c);
+          pushTri(data, p00, p11, p01, c, c, c);
+        }
+      }
+      return createMesh(data);
+    }
+
+    function tubeAlongPath(points, radius, sides, color) {
+      const data = [];
+      const rings = points.map((p, i) => {
+        const prev = points[Math.max(0, i - 1)];
+        const next = points[Math.min(points.length - 1, i + 1)];
+        const tangent = normalize([next[0] - prev[0], next[1] - prev[1], next[2] - prev[2]]);
+        let normal = normalize([p[0], 0, p[2]]);
+        if (Math.hypot(normal[0], normal[1], normal[2]) < 0.1) normal = [1, 0, 0];
+        const binormal = normalize(cross(tangent, normal));
+        return Array.from({ length: sides }, (_, side) => {
+          const angle = side / sides * Math.PI * 2;
+          return [
+            p[0] + (normal[0] * Math.cos(angle) + binormal[0] * Math.sin(angle)) * radius,
+            p[1] + (normal[1] * Math.cos(angle) + binormal[1] * Math.sin(angle)) * radius,
+            p[2] + (normal[2] * Math.cos(angle) + binormal[2] * Math.sin(angle)) * radius
+          ];
+        });
+      });
+      for (let i = 0; i < rings.length - 1; i++) {
+        for (let s = 0; s < sides; s++) {
+          const a = rings[i][s];
+          const b = rings[i][(s + 1) % sides];
+          const c = rings[i + 1][(s + 1) % sides];
+          const d = rings[i + 1][s];
+          const shine = 0.82 + 0.18 * Math.sin(s / sides * Math.PI * 2);
+          const col = [color[0]*shine, color[1]*shine, color[2]*shine, color[3]];
+          pushTri(data, a, b, c, col, col, col);
+          pushTri(data, a, c, d, col, col, col);
+        }
+      }
+      return createMesh(data);
+    }
+
+    function helix(turns, radius, y0, y1, tubeRadius, color) {
+      const points = [];
+      const steps = Math.max(80, turns * 42);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const angle = t * turns * Math.PI * 2;
+        points.push([Math.cos(angle) * radius, mix(y0, y1, t), Math.sin(angle) * radius]);
+      }
+      return tubeAlongPath(points, tubeRadius, 10, color);
+    }
+
+    function ring(y, radius, tubeRadius, color) {
+      const points = [];
+      const steps = 72;
+      for (let i = 0; i <= steps; i++) {
+        const angle = i / steps * Math.PI * 2;
+        points.push([Math.cos(angle) * radius, y, Math.sin(angle) * radius]);
+      }
+      return tubeAlongPath(points, tubeRadius, 8, color);
+    }
+
+    function arcRing(y, radius, tubeRadius, startAngle, endAngle, color) {
+      const points = [];
+      const steps = 56;
+      for (let i = 0; i <= steps; i++) {
+        const angle = mix(startAngle, endAngle, i / steps);
+        points.push([Math.cos(angle) * radius, y, Math.sin(angle) * radius]);
+      }
+      return tubeAlongPath(points, tubeRadius, 8, color);
+    }
+
+    function segmentTube(start, end, tubeRadius, color) { return tubeAlongPath([start, end], tubeRadius, 10, color); }
+
+    function remainingRope(usedProgress) {
+      const visible = Math.max(0.04, 1 - usedProgress * 0.96);
+      const points = [];
+      const total = 96;
+      const count = Math.max(3, Math.floor(total * visible));
+      for (let i = 0; i < count; i++) {
+        const t = i / (total - 1);
+        if (t < 0.16) {
+          const k = t / 0.16;
+          points.push([mix(0.59, 0.88, k), mix(-1.05, -1.34, k), mix(0, -0.46, k)]);
+        } else {
+          const k = (t - 0.16) / 0.84;
+          const x = 0.88 + k * 1.95;
+          const z = -0.46 + Math.sin(k * Math.PI * 5.2) * 0.22;
+          const y = -1.34 + Math.sin(k * Math.PI) * 0.04;
+          points.push([x, y, z]);
+        }
+      }
+      return tubeAlongPath(points, 0.032, 10, [0.94, 0.62, 0.25, 1]);
+    }
+
+    function groundDisc(radiusX, radiusZ, y, segments, color) {
+      const data = [];
+      const center = [0, y, 0];
+      for (let i = 0; i < segments; i++) {
+        const a0 = i / segments * Math.PI * 2;
+        const a1 = (i + 1) / segments * Math.PI * 2;
+        const p0 = [Math.cos(a0) * radiusX, y, Math.sin(a0) * radiusZ];
+        const p1 = [Math.cos(a1) * radiusX, y, Math.sin(a1) * radiusZ];
+        const edgeFade = [color[0], color[1], color[2], color[3] * 0.04];
+        pushTri(data, center, p0, p1, color, edgeFade, edgeFade);
+      }
+      return createMesh(data);
+    }
+
+    const trunk = cylinder(0.46, 2.55, 48, t => {
+      const shade = 0.72 + 0.28 * Math.sin(t * Math.PI * 2 + 0.5);
+      return [0.42 * shade, 0.23 * shade, 0.12 * shade, 1];
+    });
+    const baseY = -1.05;
+    const wrapGap = 0.064;
+    const baseWraps = Array.from({ length: 5 }, (_, i) => ring(baseY + i * wrapGap, 0.58, 0.028, [0.94, 0.62, 0.25, 1]));
+    const extraWraps = Array.from({ length: 17 }, (_, i) => ring(baseY + (5 + i) * wrapGap, 0.6, 0.024, [0.98, 0.68, 0.25, 1]));
+    const shortageY = baseY + 23 * wrapGap + 0.02;
+    const finalWrap = arcRing(shortageY, 0.6, 0.024, -2.7, 3.22, [0.98, 0.68, 0.25, 1]);
+    const shortage = arcRing(shortageY, 0.6, 0.04, 3.22, 3.58, [0.9, 0.12, 0.08, 1]);
+    const ground = groundDisc(3.25, 2.1, -1.36, 96, [0.48, 0.42, 0.3, 0.32]);
+
+    function bindAndDraw(mesh, matrix, alpha) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+      gl.enableVertexAttribArray(positionLocation);
+      gl.vertexAttribPointer(positionLocation, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(colorLocation);
+      gl.vertexAttribPointer(colorLocation, 4, gl.FLOAT, false, 28, 12);
+      gl.uniformMatrix4fv(matrixLocation, false, matrix);
+      gl.uniform1f(alphaLocation, alpha);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
+
+    function resize() {
+      const dpr = /iPhone|iPad|Android/i.test(navigator.userAgent) ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.floor(canvas.clientWidth * dpr);
+      const height = Math.floor(canvas.clientHeight * dpr);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+
+    function render(time) {
+      resize();
+      const seconds = time * 0.001;
+      visualWraps += (manualWraps - visualWraps) * 0.08;
+      const consumeProgress = visualWraps / 18;
+      const shortageAlpha = visualWraps >= 17.85 ? 1 : 0;
+      const tail = remainingRope(consumeProgress);
+
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const aspect = canvas.width / canvas.height;
+      const eye = [Math.sin(cameraYaw) * 4.8, cameraPitch, Math.cos(cameraYaw) * 6.25];
+      const matrix = m4Multiply(perspective(Math.PI / 5.1, aspect, 0.1, 30), lookAt(eye, [0.08, -0.05, 0], [0, 1, 0]));
+
+      bindAndDraw(ground, matrix, 1);
+      bindAndDraw(trunk, matrix, 1);
+      baseWraps.forEach(mesh => bindAndDraw(mesh, matrix, 1));
+      bindAndDraw(tail, matrix, 0.96);
+      extraWraps.forEach((mesh, index) => {
+        const alpha = ease(visualWraps - index);
+        bindAndDraw(mesh, matrix, alpha);
+      });
+      const finalWrapProgress = ease(visualWraps - 17);
+      bindAndDraw(finalWrap, matrix, finalWrapProgress);
+      bindAndDraw(shortage, matrix, shortageAlpha * (0.82 + 0.18 * Math.sin(seconds * 12)));
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+    setTimeout(() => loader.classList.add('hidden'), 450);
+  </script>
+</body>
+</html>
